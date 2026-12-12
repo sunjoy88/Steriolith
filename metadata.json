@@ -1,0 +1,6 @@
+{
+  "name": "Steriolith",
+  "description": "Dual-sensor metric 3D scanner and stereoscopic camera for stereo rectification, dense disparity depth estimation, silhouette-aware mesh reconstruction, and 3D model export.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
