@@ -67,9 +67,12 @@ jobs:
 
       - name: Download OpenCV Android SDK 4.10.0
         run: |
-          curl -L -o opencv-android.zip https://github.com/opencv/opencv/releases/download/4.10.0/opencv-4.10.0-android-sdk.zip
-          unzip -q opencv-android.zip -d \${{ github.workspace }}/third_party
-          echo "OPENCV_ANDROID_SDK=\${{ github.workspace }}/third_party/OpenCV-android-sdk/sdk/native/jni" >> $GITHUB_ENV
+          OPENCV_BASE="\${{ runner.temp }}/opencv"
+          mkdir -p "$OPENCV_BASE"
+          curl -fL -o "$OPENCV_BASE/opencv-android.zip" https://github.com/opencv/opencv/releases/download/4.10.0/opencv-4.10.0-android-sdk.zip
+          unzip -q "$OPENCV_BASE/opencv-android.zip" "OpenCV-android-sdk/sdk/*" -d "$OPENCV_BASE"
+          rm -f "$OPENCV_BASE/opencv-android.zip"
+          echo "OPENCV_ANDROID_SDK=$OPENCV_BASE/OpenCV-android-sdk/sdk/native/jni" >> "$GITHUB_ENV"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -150,9 +153,12 @@ jobs:
 
       - name: Download OpenCV Android SDK 4.10.0
         run: |
-          curl -fL -o opencv-android.zip https://github.com/opencv/opencv/releases/download/4.10.0/opencv-4.10.0-android-sdk.zip
-          unzip -q opencv-android.zip -d "\${{ github.workspace }}/third_party"
-          echo "OPENCV_ANDROID_SDK=\${{ github.workspace }}/third_party/OpenCV-android-sdk/sdk/native/jni" >> "$GITHUB_ENV"
+          OPENCV_BASE="\${{ runner.temp }}/opencv"
+          mkdir -p "$OPENCV_BASE"
+          curl -fL -o "$OPENCV_BASE/opencv-android.zip" https://github.com/opencv/opencv/releases/download/4.10.0/opencv-4.10.0-android-sdk.zip
+          unzip -q "$OPENCV_BASE/opencv-android.zip" "OpenCV-android-sdk/sdk/*" -d "$OPENCV_BASE"
+          rm -f "$OPENCV_BASE/opencv-android.zip"
+          echo "OPENCV_ANDROID_SDK=$OPENCV_BASE/OpenCV-android-sdk/sdk/native/jni" >> "$GITHUB_ENV"
 
       - name: Configure release signing keystore
         env:
