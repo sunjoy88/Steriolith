@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "com.steriolith.stereo"
     compileSdk = 35
+    ndkVersion = "26.3.11579264"
 
     defaultConfig {
         minSdk = 29
