@@ -81,6 +81,126 @@ jobs:
 `,
     },
     {
+      name: '.github/workflows/release-apk.yml',
+      data: `name: Build & Publish Steriolith Android Release APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release version tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+        type: string
+      prerelease:
+        description: 'Mark GitHub Release as pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: Build Signed Release APK & AAB
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          if [[ "\${{ github.ref }}" == refs/tags/* ]]; then
+            TAG="\${GITHUB_REF#refs/tags/}"
+          else
+            TAG="\${{ github.event.inputs.release_tag }}"
+          fi
+          echo "tag=\${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android API 35, NDK, and CMake
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;26.3.11579264" "cmake;3.22.1"
+
+      - name: Download OpenCV Android SDK 4.10.0
+        run: |
+          curl -fL -o opencv-android.zip https://github.com/opencv/opencv/releases/download/4.10.0/opencv-4.10.0-android-sdk.zip
+          unzip -q opencv-android.zip -d "\${{ github.workspace }}/third_party"
+          echo "OPENCV_ANDROID_SDK=\${{ github.workspace }}/third_party/OpenCV-android-sdk/sdk/native/jni" >> "$GITHUB_ENV"
+
+      - name: Configure release signing keystore
+        env:
+          KEYSTORE_B64: \${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: \${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS_SECRET: \${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: \${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_PATH="\${{ github.workspace }}/release-signing.jks"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "SIGNING_STORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "SIGNING_STORE_PASSWORD=$KEYSTORE_PASS" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_ALIAS=$KEY_ALIAS_SECRET" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+          else
+            keytool -genkeypair -v -keystore "$KEYSTORE_PATH" -storepass "steriolith-test-release" -alias "steriolith" -keypass "steriolith-test-release" -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Steriolith, OU=Optical, O=Steriolith, L=Lab, S=CA, C=US"
+            echo "SIGNING_STORE_FILE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "SIGNING_STORE_PASSWORD=steriolith-test-release" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_ALIAS=steriolith" >> "$GITHUB_ENV"
+            echo "SIGNING_KEY_PASSWORD=steriolith-test-release" >> "$GITHUB_ENV"
+          fi
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Signed Release APK and AAB
+        run: gradle :app:assembleRelease :app:bundleRelease --no-daemon --stacktrace
+
+      - name: Prepare release assets & SHA-256 checksums
+        run: |
+          TAG="\${{ steps.meta.outputs.tag }}"
+          OUT_DIR="\${{ github.workspace }}/release-assets"
+          mkdir -p "$OUT_DIR"
+          cp app/build/outputs/apk/release/app-release.apk "$OUT_DIR/Steriolith-\${TAG}-release.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "$OUT_DIR/Steriolith-\${TAG}-release.aab"
+          (cd "$OUT_DIR" && sha256sum *.apk *.aab > SHA256SUMS.txt)
+
+      - name: Upload Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Steriolith-\${{ steps.meta.outputs.tag }}-android-release
+          path: release-assets/*
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: \${{ steps.meta.outputs.tag }}
+          name: Steriolith \${{ steps.meta.outputs.tag }}
+          prerelease: \${{ github.event.inputs.prerelease == 'true' }}
+          generate_release_notes: true
+          files: |
+            release-assets/*.apk
+            release-assets/*.aab
+            release-assets/SHA256SUMS.txt
+`,
+    },
+    {
       name: 'settings.gradle.kts',
       data: `pluginManagement {
     repositories {
@@ -153,10 +273,31 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("release") {
+            val storePath = System.getenv("SIGNING_STORE_FILE")
+            if (!storePath.isNullOrBlank()) {
+                storeFile = file(storePath)
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS") ?: ""
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: ""
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (!System.getenv("SIGNING_STORE_FILE").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
+    packaging {
+        jniLibs {
+            pickFirsts += setOf("**/libc++_shared.so", "**/libopencv_java4.so")
         }
     }
 
@@ -190,6 +331,14 @@ dependencies {
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
 }
+`,
+    },
+    {
+      name: 'app/proguard-rules.pro',
+      data: `# Keep JNI native bridge methods and Room entities for release builds
+-keep class com.steriolith.stereo.StereoNativeBridge { *; }
+-keep class com.steriolith.scanner.data.** { *; }
+-dontwarn org.opencv.**
 `,
     },
     {
@@ -646,7 +795,7 @@ if(DEFINED ENV{OPENCV_ANDROID_SDK})
     set(OpenCV_DIR "$ENV{OPENCV_ANDROID_SDK}")
 endif()
 
-find_package(OpenCV REQUIRED COMPONENTS core calib3d imgproc)
+find_package(OpenCV REQUIRED)
 
 add_library(
     steriolith_stereo SHARED
