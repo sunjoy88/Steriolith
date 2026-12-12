@@ -16,7 +16,6 @@ add_library(
     StereoRectifier.cpp
     DepthEstimator.cpp
     MeshBuilder.cpp
-    ModelExporter.cpp
 )
 
 find_library(log-lib log)

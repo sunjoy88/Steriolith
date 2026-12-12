@@ -1,6 +1,16 @@
 package com.steriolith.stereo
 
-import java.nio.ByteBuffer
+class NativeMeshResult(
+    val positions: FloatArray,
+    val normals: FloatArray,
+    val uvs: FloatArray,
+    val colors: FloatArray,
+    val depthNorm: FloatArray,
+    val indices: IntArray
+) {
+    val vertexCount: Int get() = positions.size / 3
+    val triangleCount: Int get() = indices.size / 3
+}
 
 object StereoNativeBridge {
     init {
@@ -20,19 +30,31 @@ object StereoNativeBridge {
         height: Int
     ): Long
 
-    external fun nativeComputeDepthAndMesh(
-        handle: Long,
-        leftBuffer: ByteBuffer,
-        rightBuffer: ByteBuffer,
-        outDepth16Buffer: ByteBuffer,
-        farClipM: Float,
-        tauEdgeM: Float,
-        wlsLambda: Float
-    ): Int
+    external fun nativeReleaseRectifier(handle: Long)
 
-    external fun nativeExportModel(
-        depth16Buffer: ByteBuffer,
-        albedoRgbBuffer: ByteBuffer,
+    /** Returns [fRect, cxRect, cyRect, baselineM] */
+    external fun nativeGetRectifiedCalibration(handle: Long): FloatArray
+
+    /**
+     * Rectifies dual sensor RGBA frames and computes metric depth (uint16 mm packed in ShortArray)
+     * plus stereo confidence (0..255 packed in ByteArray). Returns median center working distance (m).
+     */
+    external fun nativeProcessStereoFrame(
+        handle: Long,
+        rawUltraRgba: ByteArray,
+        rawMainRgba: ByteArray,
+        outLeftRectRgba: ByteArray,
+        outRightRectRgba: ByteArray,
+        outDepthMm16: ShortArray,
+        outConfidence: ByteArray,
+        width: Int,
+        height: Int,
+        wlsWeight: Float
+    ): Float
+
+    external fun nativeBuildMesh(
+        depthMm16: ShortArray,
+        albedoRgba: ByteArray,
         width: Int,
         height: Int,
         fRect: Float,
@@ -40,8 +62,7 @@ object StereoNativeBridge {
         cyRect: Float,
         farClipM: Float,
         tauEdgeM: Float,
-        watertightCap: Boolean,
-        format: String,
-        outputPath: String
-    ): Boolean
+        wlsWeight: Float,
+        watertightCap: Boolean
+    ): NativeMeshResult
 }
